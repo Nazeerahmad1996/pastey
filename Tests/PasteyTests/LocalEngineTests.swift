@@ -253,4 +253,41 @@ final class LocalEngineTests: XCTestCase {
         restored.reorderPinnedItem(id: c.id, beforeID: nil, pinboardID: boardID)
         XCTAssertEqual(restored.orderedItems(inPinboardID: boardID).map(\.content), ["a", "b", "c"])
     }
+
+    func testHexColorClassificationHandlesHashlessAndAlpha() {
+        let withHash = PasteboardMonitor.classifyContent("#ff5733")
+        XCTAssertEqual(withHash.0, .color)
+        XCTAssertEqual(withHash.1, "#FF5733")
+
+        let withoutHash = PasteboardMonitor.classifyContent("215b58")
+        XCTAssertEqual(withoutHash.0, .color)
+        XCTAssertEqual(withoutHash.1, "#215B58")
+
+        let withAlpha = PasteboardMonitor.classifyContent("#33885ecc")
+        XCTAssertEqual(withAlpha.0, .color)
+        XCTAssertEqual(withAlpha.1, "#33885ECC")
+
+        // Plain 6-digit numbers without A-F stay text.
+        let numeric = PasteboardMonitor.classifyContent("123456")
+        XCTAssertEqual(numeric.0, .text)
+        XCTAssertNil(numeric.1)
+    }
+
+    func testDateFilterMatchesCalendarRanges() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 15))!
+        let today = calendar.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 9))!
+        let yesterday = calendar.date(from: DateComponents(year: 2026, month: 11, day: 30, hour: 18))!
+        let lastWeek = calendar.date(from: DateComponents(year: 2026, month: 11, day: 25, hour: 12))!
+        let old = calendar.date(from: DateComponents(year: 2026, month: 10, day: 1, hour: 12))!
+
+        XCTAssertTrue(DateFilter.today.matches(today, now: now, calendar: calendar))
+        XCTAssertFalse(DateFilter.today.matches(yesterday, now: now, calendar: calendar))
+        XCTAssertTrue(DateFilter.yesterday.matches(yesterday, now: now, calendar: calendar))
+        XCTAssertFalse(DateFilter.yesterday.matches(today, now: now, calendar: calendar))
+        XCTAssertTrue(DateFilter.lastWeek.matches(lastWeek, now: now, calendar: calendar))
+        XCTAssertTrue(DateFilter.last30Days.matches(lastWeek, now: now, calendar: calendar))
+        XCTAssertFalse(DateFilter.last30Days.matches(old, now: now, calendar: calendar))
+    }
 }

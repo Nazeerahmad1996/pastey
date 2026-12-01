@@ -147,6 +147,14 @@ extension Color {
         if cleanHex.count == 3 {
             cleanHex = cleanHex.map { String(repeating: String($0), count: 2) }.joined()
         }
+        if cleanHex.count == 8, let intVal = UInt64(cleanHex, radix: 16) {
+            let r = Double((intVal >> 24) & 0xFF) / 255.0
+            let g = Double((intVal >> 16) & 0xFF) / 255.0
+            let b = Double((intVal >> 8) & 0xFF) / 255.0
+            let a = Double(intVal & 0xFF) / 255.0
+            self.init(.sRGB, red: r, green: g, blue: b, opacity: a)
+            return
+        }
         guard cleanHex.count == 6, let intVal = UInt64(cleanHex, radix: 16) else {
             return nil
         }

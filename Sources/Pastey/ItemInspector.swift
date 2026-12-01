@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 import Vision
 
-/// A reusable preview window. Draft changes only reach storage when Save is pressed.
+/// A reusable preview & edit window. Draft changes and newly created clips only
+/// reach storage when Save is pressed (never leaving ghost empty clips on Cancel).
 public final class ItemInspector: NSWindowController, NSWindowDelegate {
     public static let shared = ItemInspector()
 
@@ -16,8 +17,6 @@ public final class ItemInspector: NSWindowController, NSWindowDelegate {
         previewWindow.title = "Pastey · Preview"
         previewWindow.minSize = NSSize(width: 540, height: 440)
         previewWindow.isReleasedWhenClosed = false
-        previewWindow.appearance = NSAppearance(named: .darkAqua)
-        previewWindow.backgroundColor = NSColor(calibratedRed: 0.065, green: 0.075, blue: 0.095, alpha: 1)
         previewWindow.center()
         super.init(window: previewWindow)
         previewWindow.delegate = self
@@ -25,13 +24,32 @@ public final class ItemInspector: NSWindowController, NSWindowDelegate {
 
     required init?(coder: NSCoder) { fatalError("ItemInspector is created programmatically") }
 
-    public func show(item: PasteyItem, editing: Bool = false) {
+    private func applyAppearance() {
+        let appearance = UserDefaults.standard.string(forKey: "pastey.appearance") ?? "system"
+        window?.appearance = appearance == "system" ? nil : NSAppearance(named: appearance == "dark" ? .darkAqua : .aqua)
+    }
+
+    public func show(item: PasteyItem, editing: Bool = false, focusTitle: Bool = false) {
         let latest = StorageManager.shared.items.first(where: { $0.id == item.id }) ?? item
         PasteyWindowController.shared.capturePreviousApplication()
         PasteyWindowController.shared.hide()
         PasteyWindowController.shared.isPresentingAuxiliaryWindow = true
-        window?.contentView = NSHostingView(rootView: InspectorContent(item: latest, editing: editing))
-        window?.title = "Pastey · \(editing ? "Edit" : "Preview")"
+        applyAppearance()
+        window?.contentView = NSHostingView(rootView: InspectorContent(item: latest, editing: editing, focusTitle: focusTitle, isNewDraft: false, draftPinboardID: nil))
+        window?.title = "Pastey · \(editing ? (focusTitle ? "Rename" : "Edit") : "Preview")"
+        showWindow(nil)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    public func showNewTextClip(pinboardID: String? = nil) {
+        PasteyWindowController.shared.capturePreviousApplication()
+        PasteyWindowController.shared.hide()
+        PasteyWindowController.shared.isPresentingAuxiliaryWindow = true
+        applyAppearance()
+        let draft = PasteyItem(content: "", rawType: .text, checksum: UUID().uuidString, sourceAppName: "Pastey", pinboardId: pinboardID)
+        window?.contentView = NSHostingView(rootView: InspectorContent(item: draft, editing: true, focusTitle: false, isNewDraft: true, draftPinboardID: pinboardID))
+        window?.title = "Pastey · New Clip"
         showWindow(nil)
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -45,22 +63,35 @@ public final class ItemInspector: NSWindowController, NSWindowDelegate {
 private struct InspectorContent: View {
     @ObservedObject private var storage = StorageManager.shared
     private let itemID: String
+    private let isNewDraft: Bool
+    private let draftPinboardID: String?
+    private let initialFocusTitle: Bool
+    private let draftTemplate: PasteyItem
     @ViewState private var draftTitle: String
     @ViewState private var draftContent: String
     @ViewState private var editing: Bool
     @StateObject private var recognition = InspectorRecognition()
     @FocusState private var contentFocused: Bool
+    @FocusState private var titleFocused: Bool
 
-    init(item: PasteyItem, editing: Bool) {
-        itemID = item.id
+    init(item: PasteyItem, editing: Bool, focusTitle: Bool, isNewDraft: Bool, draftPinboardID: String?) {
+        self.itemID = item.id
+        self.isNewDraft = isNewDraft
+        self.draftPinboardID = draftPinboardID
+        self.initialFocusTitle = focusTitle
+        self.draftTemplate = item
         _draftTitle = State(initialValue: item.title ?? "")
         _draftContent = State(initialValue: item.content)
         _editing = State(initialValue: editing)
     }
 
-    private var item: PasteyItem? { storage.items.first(where: { $0.id == itemID }) }
+    private var item: PasteyItem? {
+        if isNewDraft { return draftTemplate }
+        return storage.items.first(where: { $0.id == itemID })
+    }
     private var isText: Bool { item.map { $0.rawType != .image && $0.rawType != .file } ?? false }
     private var hasChanges: Bool {
+        if isNewDraft { return !draftContent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         guard let item else { return false }
         return draftTitle != (item.title ?? "") || (isText && draftContent != item.content)
     }
@@ -69,7 +100,7 @@ private struct InspectorContent: View {
         VStack(spacing: 0) {
             if let item {
                 header(item)
-                Divider().overlay(Color.white.opacity(0.04))
+                Divider()
                 content(item)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 if let error = storage.storageError {
@@ -91,9 +122,15 @@ private struct InspectorContent: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(Color(red: 0.065, green: 0.075, blue: 0.095))
-        .preferredColorScheme(.dark)
-        .onAppear { if editing && isText { contentFocused = true } }
+        .background(Color(nsColor: .windowBackgroundColor))
+        .onAppear {
+            if editing {
+                DispatchQueue.main.async {
+                    if initialFocusTitle || !isText { titleFocused = true }
+                    else { contentFocused = true }
+                }
+            }
+        }
         .onChange(of: item?.content) { value in
             if !editing, let value { draftContent = value }
         }
@@ -106,24 +143,28 @@ private struct InspectorContent: View {
     private func header(_ item: PasteyItem) -> some View {
         HStack(alignment: .top, spacing: 14) {
             ZStack {
-                RoundedRectangle(cornerRadius: 12).fill(item.rawType.headerColor.opacity(0.7))
-                Image(systemName: typeSymbol(item.rawType)).font(.system(size: 22, weight: .medium))
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(VisualCache.shared.brandColor(forBundleID: item.sourceBundleId, fallbackType: item.rawType))
+                Image(systemName: typeSymbol(item.rawType))
+                    .font(.system(size: 21, weight: .medium))
+                    .foregroundColor(.white)
             }
-            .frame(width: 48, height: 48)
+            .frame(width: 46, height: 46)
             VStack(alignment: .leading, spacing: 5) {
                 if editing {
                     TextField("Add a title", text: $draftTitle)
                         .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 16, weight: .semibold))
+                        .focused($titleFocused)
                         .accessibilityLabel("Item title")
                 } else {
                     Text(item.title ?? item.rawType.displayName)
-                        .font(.system(size: 19, weight: .semibold))
+                        .font(.system(size: 18, weight: .semibold))
                         .textSelection(.enabled)
                         .lineLimit(2)
                 }
                 HStack(spacing: 6) {
-                    Text(item.sourceAppName)
+                    Text(isNewDraft ? "New Clip" : item.sourceAppName)
                     Text("·")
                     Text(item.timestamp, style: .date)
                     Text(item.timestamp, style: .time)
@@ -139,7 +180,7 @@ private struct InspectorContent: View {
                 .keyboardShortcut("e", modifiers: .command)
             }
         }
-        .padding(22)
+        .padding(20)
     }
 
     @ViewBuilder private func content(_ item: PasteyItem) -> some View {
@@ -154,7 +195,7 @@ private struct InspectorContent: View {
                     RoundedRectangle(cornerRadius: 12)
                         .fill(Color(hex: editing ? draftContent : (item.colorHex ?? item.content)) ?? .gray)
                         .frame(height: 88)
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.15)))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.primary.opacity(0.12)))
                 }
                 if item.rawType == .link, !editing,
                    let url = URL(string: item.content.trimmingCharacters(in: .whitespacesAndNewlines)),
@@ -162,26 +203,29 @@ private struct InspectorContent: View {
                     Button { NSWorkspace.shared.open(url) } label: {
                         Label("Open \(url.host ?? "link")", systemImage: "arrow.up.right.square")
                     }
+                    .keyboardShortcut("o", modifiers: .command)
                 }
                 if editing {
                     TextEditor(text: $draftContent)
                         .font(.system(size: 14, design: item.rawType == .code ? .monospaced : .default))
                         .scrollContentBackground(.hidden)
                         .padding(10)
-                        .background(Color.white.opacity(0.035))
+                        .background(Color.primary.opacity(0.04))
                         .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.10)))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.12)))
                         .focused($contentFocused)
                         .accessibilityLabel("Item content")
-                    Text("Saving content edits replaces the original formatting with plain text.")
-                        .font(.caption).foregroundColor(.secondary)
+                    if !isNewDraft {
+                        Text("Saving content edits replaces the original formatting with plain text.")
+                            .font(.caption).foregroundColor(.secondary)
+                    }
                 } else {
                     InspectorTextPreview(item: item)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .padding(.horizontal, 22)
-            .padding(.vertical, 18)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 16)
         }
     }
 
@@ -192,7 +236,7 @@ private struct InspectorContent: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.black.opacity(0.22))
+                    .background(Color.primary.opacity(0.05))
                     .clipShape(RoundedRectangle(cornerRadius: 12))
             } else {
                 Label("The image preview is unavailable.", systemImage: "photo")
@@ -225,11 +269,11 @@ private struct InspectorContent: View {
                         .padding(12)
                 }
                 .frame(height: 116)
-                .background(Color.white.opacity(0.04))
+                .background(Color.primary.opacity(0.05))
                 .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
-        .padding(22)
+        .padding(20)
     }
 
     private func fileContent(_ item: PasteyItem) -> some View {
@@ -237,7 +281,7 @@ private struct InspectorContent: View {
             VStack(spacing: 10) {
                 ForEach(fileURLs(item), id: \.absoluteString) { url in
                     HStack(spacing: 12) {
-                        Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                        Image(nsImage: VisualCache.shared.fileIcon(forPath: url.path))
                             .resizable().frame(width: 38, height: 38)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(url.lastPathComponent).font(.system(size: 14, weight: .medium))
@@ -251,14 +295,14 @@ private struct InspectorContent: View {
                             .disabled(!FileManager.default.fileExists(atPath: url.path))
                     }
                     .padding(14)
-                    .background(Color.white.opacity(0.04))
+                    .background(Color.primary.opacity(0.04))
                     .clipShape(RoundedRectangle(cornerRadius: 10))
                 }
                 if fileURLs(item).isEmpty {
                     Text(item.content).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(22)
+            .padding(20)
         }
     }
 
@@ -271,10 +315,15 @@ private struct InspectorContent: View {
             Spacer()
             if editing {
                 Button("Cancel") {
-                    draftTitle = item.title ?? ""
-                    draftContent = item.content
-                    editing = false
+                    if isNewDraft {
+                        ItemInspector.shared.close()
+                    } else {
+                        draftTitle = item.title ?? ""
+                        draftContent = item.content
+                        editing = false
+                    }
                 }
+                .keyboardShortcut(.cancelAction)
                 Button("Save") { save() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut("s", modifiers: .command)
@@ -297,8 +346,8 @@ private struct InspectorContent: View {
                 .buttonStyle(.borderedProminent)
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 16)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 14)
     }
 
     private func beginEditing(_ item: PasteyItem) {
@@ -309,6 +358,24 @@ private struct InspectorContent: View {
     }
 
     private func save() {
+        if isNewDraft {
+            let trimmedTitle = draftTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            let record = PasteboardRecord(representations: ["public.utf8-plain-text": Data(draftContent.utf8)])
+            let classified = PasteboardMonitor.classifyContent(draftContent.trimmingCharacters(in: .whitespacesAndNewlines))
+            let newItem = PasteyItem(
+                title: trimmedTitle.isEmpty ? nil : trimmedTitle,
+                content: draftContent,
+                rawType: classified.0,
+                checksum: PasteboardMonitor.checksum(for: [record]),
+                sourceAppName: "Pastey",
+                pinboardId: draftPinboardID,
+                colorHex: classified.1,
+                pasteboardRecords: [record]
+            )
+            storage.addItem(newItem)
+            ItemInspector.shared.close()
+            return
+        }
         guard let item else { return }
         if draftTitle != (item.title ?? "") { storage.updateTitle(id: itemID, newTitle: draftTitle) }
         if isText && draftContent != item.content { storage.updateContent(id: itemID, content: draftContent) }

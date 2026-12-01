@@ -155,7 +155,6 @@ public class PasteboardMonitor: ObservableObject {
             itemType = classified.0
             colorHex = classified.1
             if itemType == .color { title = "Color" }
-            if itemType == .link { title = URL(string: content.trimmingCharacters(in: .whitespacesAndNewlines))?.host }
         }
         guard !content.isEmpty || itemType == .image else { return nil }
         guard pasteboard.changeCount == generation else { return nil }
@@ -204,9 +203,12 @@ public class PasteboardMonitor: ObservableObject {
     }
 
     public static func classifyContent(_ text: String) -> (ItemType, String?) {
-        if text.range(of: "^#[A-Fa-f0-9]{6}$", options: .regularExpression) != nil {
-            let color = String(text.dropFirst())
-            return (.color, "#" + color.uppercased())
+        if text.range(of: "^#[A-Fa-f0-9]{6}([A-Fa-f0-9]{2})?$", options: .regularExpression) != nil {
+            return (.color, "#" + String(text.dropFirst()).uppercased())
+        }
+        if text.range(of: "^[A-Fa-f0-9]{6}$", options: .regularExpression) != nil,
+           text.range(of: "[A-Fa-f]", options: .regularExpression) != nil {
+            return (.color, "#" + text.uppercased())
         }
         if let url = URL(string: text), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
            url.host != nil, !text.contains(where: \.isWhitespace) { return (.link, nil) }

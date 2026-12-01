@@ -32,7 +32,7 @@ private struct PasteySettingsView: View {
     @AppStorage("pastey.excludedBundleIDs") private var excluded = ""
     @AppStorage("pastey.appearance") private var appearance = "system"
     @AppStorage("pastey.shortcut") private var shortcut = "shiftCommand"
-    @AppStorage("pastey.shelfHeight") private var shelfHeight = 332.0
+    @AppStorage("pastey.shelfHeight") private var shelfHeight = 316.0
     @ObservedObject private var hotkey = HotkeyManager.shared
     @ViewState private var retention = UserDefaults.standard.integer(forKey: PasteyPreferences.retentionDays)
     @ViewState private var capacity = UserDefaults.standard.integer(forKey: PasteyPreferences.historyLimit)
@@ -43,7 +43,10 @@ private struct PasteySettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 14) {
-                Image(systemName: "clipboard.fill").font(.system(size: 34)).foregroundStyle(.orange.gradient)
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 44, height: 44)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Pastey").font(.system(size: 24, weight: .semibold))
                     Text("Your clipboard, on this Mac.").font(.subheadline).foregroundStyle(.secondary)
@@ -74,7 +77,7 @@ private struct PasteySettingsView: View {
                 Text("⇧⌘V").tag("shiftCommand"); Text("⌥⌘V").tag("optionCommand"); Text("⌃⌥V").tag("controlOption")
             }.onChange(of: shortcut) { _ in HotkeyManager.shared.registerGlobalShortcut() }
             if let warning = hotkey.shortcutWarning { Text(warning).font(.caption).foregroundStyle(.orange) }
-            HStack { Text("Shelf height"); Slider(value: $shelfHeight, in: 332...480, step: 10) }
+            HStack { Text("Shelf height"); Slider(value: $shelfHeight, in: 316...460, step: 10) }
             Toggle("Launch at login", isOn: $loginEnabled).onChange(of: loginEnabled) { enabled in
                 do { if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; loginError = nil }
                 catch { loginError = error.localizedDescription; loginEnabled = SMAppService.mainApp.status == .enabled }
@@ -123,18 +126,20 @@ private struct PasteySettingsView: View {
         }.padding(18)
     }
     private var shortcuts: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             shortcutRow("Open clipboard", hotkey.displayShortcut)
             shortcutRow("Select clips", "← / →")
             shortcutRow("Paste / paste plain text", "↵ / ⇧↵")
             shortcutRow("Quick paste first nine clips", "⌘1 … ⌘9")
-            shortcutRow("Search all history", "⌘F or start typing")
-            shortcutRow("Preview / edit selected clip", "Space / ⌘E")
-            shortcutRow("Copy / select all", "⌘C / ⌘A")
-            shortcutRow("Delete / undo delete", "⌫ / ⌘Z")
-            shortcutRow("Create pinboard", "⇧⌘N")
-            shortcutRow("Close clipboard", "Esc")
-            Text("⌘-click or ⇧-click to select multiple clips. Drag clips onto a pinboard to pin them. Right-click cards and pinboards for more actions.").font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+            shortcutRow("Power search & filters", "⌘F or start typing")
+            shortcutRow("Switch between search and results", "Tab / ↓")
+            shortcutRow("Show search match in Clipboard timeline", "⌘G")
+            shortcutRow("Preview / edit / rename clip", "Space / ⌘E / ⌘R")
+            shortcutRow("Open link or reveal file", "⌘O")
+            shortcutRow("New text clip / new pinboard", "⌘N / ⇧⌘N")
+            shortcutRow("Copy / select all / delete / undo", "⌘C / ⌘A / ⌫ / ⌘Z")
+            shortcutRow("Close clipboard or clear search", "Esc")
+            Text("⌘-click or ⇧-click to select multiple clips. Drag clips onto a pinboard to pin them. Right-click cards and pinboards for more actions.").font(.caption).foregroundStyle(.secondary).padding(.top, 4)
             Spacer()
         }.padding(18)
     }

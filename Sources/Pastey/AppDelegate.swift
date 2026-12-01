@@ -19,7 +19,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public func applicationWillTerminate(_ notification: Notification) { PasteboardMonitor.shared.stopMonitoring(); HotkeyManager.shared.unregister() }
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.image = NSImage(systemSymbolName: "clipboard.fill", accessibilityDescription: "Pastey Clipboard")
+        let symbol = NSImage(systemSymbolName: "square.stack.3d.up.fill", accessibilityDescription: "Pastey Clipboard")
+        symbol?.isTemplate = true
+        item.button?.image = symbol
         item.button?.target = self; item.button?.action = #selector(statusClicked(_:)); item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
         let menu = NSMenu()
         for (title, action, key) in [("Open Clipboard", #selector(toggleShelf), ""), ("Settings…", #selector(openSettings), ","), ("Pause / Resume Capture", #selector(toggleCapture), ""), ("Quit Pastey", #selector(quitApp), "q")] {

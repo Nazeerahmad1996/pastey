@@ -2,7 +2,7 @@
 set -euo pipefail
 project_dir="${0:A:h:h}"
 build_dir="/private/tmp/pastey-release-build"
-app_output="${1:-$project_dir/../Pastey Local.app}"
+app_output="${1:-$project_dir/../Pastey.app}"
 if [[ -d /Applications/Xcode.app/Contents/Developer ]]; then
   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
@@ -22,8 +22,8 @@ cat > "$app_output/Contents/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>Pastey</string>
 <key>CFBundleIdentifier</key><string>com.pastey.local</string>
-<key>CFBundleName</key><string>Pastey Local</string>
-<key>CFBundleDisplayName</key><string>Pastey Local</string>
+<key>CFBundleName</key><string>Pastey</string>
+<key>CFBundleDisplayName</key><string>Pastey</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>CFBundleShortVersionString</key><string>2.0.0</string>
